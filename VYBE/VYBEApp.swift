@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 
 @main
 struct VYBEApp: App {
@@ -8,6 +7,5 @@ struct VYBEApp: App {
             ContentView()
                 .preferredColorScheme(.dark)
         }
-        .modelContainer(for: [Playlist.self, Track.self])
     }
 }
