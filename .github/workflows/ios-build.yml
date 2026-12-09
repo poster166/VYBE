@@ -8,25 +8,45 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: vybe-ios-build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
-    runs-on: macos-15
+    # Use the stable macOS 14 hosted image instead of the macos-15 image
+    # that produced cancelled jobs before any step or log was created.
+    runs-on: macos-14
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Select Xcode
+
+      - name: Diagnose runner and Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer || true
+          echo "Runner: $RUNNER_OS / $RUNNER_ARCH"
+          sw_vers
           xcodebuild -version
+          xcodebuild -showsdks
+
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          brew update
+          brew install xcodegen
+          xcodegen --version
+
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: |
+          xcodegen generate
+          test -d VYBE.xcodeproj
+
       - name: Build iOS Simulator app
         run: |
+          set -o pipefail
           xcodebuild -project VYBE.xcodeproj -scheme VYBE \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
       - name: Upload app build
         uses: actions/upload-artifact@v4
         with:
