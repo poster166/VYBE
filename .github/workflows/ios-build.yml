@@ -14,9 +14,8 @@ concurrency:
 
 jobs:
   build:
-    # Use the stable macOS 14 hosted image instead of the macos-15 image
-    # that produced cancelled jobs before any step or log was created.
-    runs-on: macos-14
+    # Reuse the macOS 15 Intel runner that successfully built My Money.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Checkout
