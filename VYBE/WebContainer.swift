@@ -58,7 +58,7 @@ struct VYBEWebView: UIViewRepresentable {
     }
 }
 
-struct ContentView: View {
+struct VYBEWebRoot: View {
     @StateObject private var bridge = VYBEWebBridge()
     @State private var showingImporter = false
 
