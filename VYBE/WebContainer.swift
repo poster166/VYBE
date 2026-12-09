@@ -33,7 +33,7 @@ struct VYBEWebView: UIViewRepresentable {
         view.backgroundColor = UIColor(red: 8/255, green: 7/255, blue: 13/255, alpha: 1)
         view.scrollView.backgroundColor = view.backgroundColor
         bridge.webView = view
-        if let file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Web") {
+        if let file = Bundle.main.url(forResource: "index", withExtension: "html") {
             view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
         }
         return view
