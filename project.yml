@@ -21,7 +21,7 @@ targets:
     sources:
       - path: VYBE
     resources:
-      - path: VYBE/Web
+      - path: VYBE/Web/index.html
     settings:
       base:
         PRODUCT_NAME: VYBE
