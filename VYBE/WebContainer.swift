@@ -74,7 +74,8 @@ struct VYBEWebRoot: View {
                 bridge.requestImport = { showingImporter = true }
                 bridge.toggle = { PlaybackManager.shared.togglePlayback() }
                 bridge.play = { path, title, artist in
-                    let url = URL(fileURLWithPath: path)
+                    let url = URL(string: path).flatMap { $0.scheme == "https" || $0.scheme == "http" ? $0 : nil }
+                        ?? URL(fileURLWithPath: path)
                     PlaybackManager.shared.play(url: url, title: title, artist: artist)
                 }
             }
