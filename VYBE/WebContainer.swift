@@ -50,7 +50,7 @@ struct VYBEWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let content = WKUserContentController()
-        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "setSleepTimer", "updateMetadata", "importLyrics", "syncLyrics", "importMusic"].forEach {
+        ["syncLibrary", "webReady", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "setSleepTimer", "updateMetadata", "importLyrics", "syncLyrics", "importMusic"].forEach {
             content.add(context.coordinator, name: $0)
         }
         let config = WKWebViewConfiguration()
@@ -76,6 +76,7 @@ struct VYBEWebView: UIViewRepresentable {
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             switch message.name {
             case "syncLibrary": bridge.sync?()
+            case "webReady": bridge.sync?()
             case "importMusic":
                 guard let webView = bridge.webView else { return }
                 let picker = MusicDocumentPicker { [weak bridge] count, error in
@@ -171,7 +172,6 @@ struct VYBEWebRoot: View {
                     guard let bridge else { return }
                     library.scanAndDeliver(to: bridge)
                 }
-                library.scanAndDeliver(to: bridge)
             }
     }
 }
