@@ -17,10 +17,10 @@
 <div id="mini" class="mini hide"><div class="art">♫</div><div class="meta"><b id="miniTitle">Nothing playing</b><small id="miniArtist">Choose a track</small></div><button class="play" onclick="togglePlayback()">Ⅱ</button></div>
 <nav class="tabs"><button class="tab active" onclick="showPage('home',this)"><span>⌂</span>Home</button><button class="tab" onclick="showPage('search',this)"><span>⌕</span>Search</button><button class="tab" onclick="showPage('charts',this)"><span>▥</span>Discover</button><button class="tab" onclick="showPage('settings',this)"><span>⚙</span>Settings</button></nav>
 <script>
-const KEY='vybe.library.v1',SETTINGS='vybe.providers.v1';let state=load();let current=null;let sourceMode='all';let searchTimer=null;let providerSettings=loadProviderSettings();
+const KEY='vybe.library.v1',SETTINGS='vybe.providers.v1',DEFAULT_JAMENDO_CLIENT_ID='9ddaa88d';let state=load();let current=null;let sourceMode='all';let searchTimer=null;let providerSettings=loadProviderSettings();
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{tracks:[],playlists:[],plays:[]}}catch(e){return{tracks:[],playlists:[],plays:[]}}}
 function save(){localStorage.setItem(KEY,JSON.stringify(state))}
-function loadProviderSettings(){try{return JSON.parse(localStorage.getItem(SETTINGS))||{audiusKey:'',jamendoKey:''}}catch(e){return{audiusKey:'',jamendoKey:''}}}
+function loadProviderSettings(){try{let saved=JSON.parse(localStorage.getItem(SETTINGS))||{};return{audiusKey:saved.audiusKey||'',jamendoKey:saved.jamendoKey||DEFAULT_JAMENDO_CLIENT_ID}}catch(e){return{audiusKey:'',jamendoKey:DEFAULT_JAMENDO_CLIENT_ID}}}
 function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function showPage(id,btn){document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));document.getElementById(id).classList.add('active');document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));btn.classList.add('active');if(id==='charts')loadAudiusTrending('chartTracks');if(id==='settings'){document.getElementById('audiusKey').value=providerSettings.audiusKey;document.getElementById('jamendoKey').value=providerSettings.jamendoKey}}
 function importMusic(){window.webkit?.messageHandlers?.importAudio?.postMessage({})}
