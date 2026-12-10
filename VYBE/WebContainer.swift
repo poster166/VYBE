@@ -4,7 +4,6 @@ import WebKit
 import UniformTypeIdentifiers
 import CryptoKit
 import Darwin
-import TagLibSwift
 
 @MainActor
 final class VYBEWebBridge: ObservableObject {
