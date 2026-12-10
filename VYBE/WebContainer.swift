@@ -33,7 +33,7 @@ struct VYBEWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let content = WKUserContentController()
-        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "setSleepTimer", "updateMetadata", "importLyrics", "syncLyrics"].forEach {
+        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "setSleepTimer", "updateMetadata", "importLyrics", "syncLyrics", "importMusic"].forEach {
             content.add(context.coordinator, name: $0)
         }
         let config = WKWebViewConfiguration()
@@ -54,10 +54,19 @@ struct VYBEWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKScriptMessageHandler {
         let bridge: VYBEWebBridge
         var lyricsPicker: LyricsDocumentPicker?
+        var musicPicker: MusicDocumentPicker?
         init(bridge: VYBEWebBridge) { self.bridge = bridge }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             switch message.name {
             case "syncLibrary": bridge.sync?()
+            case "importMusic":
+                guard let webView = bridge.webView else { return }
+                let picker = MusicDocumentPicker { [weak bridge] count, error in
+                    bridge?.send("musicImportResult", payload: ["count": count, "error": error ?? ""])
+                    bridge?.sync?()
+                }
+                musicPicker = picker
+                picker.present(from: webView)
             case "syncAck":
                 if let body = message.body as? [String: Any] {
                     FileLibraryManager.shared.acknowledge(ids: body["ids"] as? [String] ?? [])
@@ -103,7 +112,7 @@ struct VYBEWebRoot: View {
 
     var body: some View {
         VYBEWebView(bridge: bridge)
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: .top)
             .background(Color.black)
             .onAppear {
                 let library = FileLibraryManager.shared
@@ -160,5 +169,21 @@ final class LyricsDocumentPicker: NSObject, UIDocumentPickerDelegate {
         guard let url = urls.first, let data = try? Data(contentsOf: url),
               let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else { return }
         completion(text)
+    }
+}
+
+ 
+final class MusicDocumentPicker: NSObject, UIDocumentPickerDelegate {
+    private let completion: (Int, String?) -> Void
+    init(completion: @escaping (Int, String?) -> Void) { self.completion = completion }
+    func present(from webView: WKWebView) {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = self
+        webView.window?.rootViewController?.present(picker, animated: true)
+    }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        let result = FileLibraryManager.shared.importAudioFiles(urls)
+        completion(result.count, result.error)
     }
 }

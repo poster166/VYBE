@@ -55,26 +55,55 @@ final class FileLibraryManager {
     func scanAndDeliver(to bridge: VYBEWebBridge) {
         let current = scanTracks()
         let old = defaults.dictionary(forKey: snapshotKey) as? [String: String] ?? [:]
-        var next: [String: String] = [:]
-        var pending = defaults.dictionary(forKey: pendingKey) as? [String: Data] ?? [:]
         let currentIDs = Set(current.compactMap { $0["id"] })
+        let deleted = old.keys.filter { !currentIDs.contains($0) }
+        var next: [String: String] = [:]
         for track in current {
             guard let id = track["id"], let path = track["url"] else { continue }
             let attrs = try? FileManager.default.attributesOfItem(atPath: path)
-            let fingerprint = "\((attrs?[.size] as? NSNumber)?.stringValue ?? "0")-\((attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
-            next[id] = fingerprint
-            if old[id] != fingerprint, let data = try? JSONSerialization.data(withJSONObject: track) { pending[id] = data }
+            next[id] = "\((attrs?[.size] as? NSNumber)?.stringValue ?? "0")-\((attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
         }
-        for id in old.keys where !currentIDs.contains(id) { pending[id] = Data("DELETE".utf8) }
         defaults.set(next, forKey: snapshotKey)
-        defaults.set(pending, forKey: pendingKey)
-        var upserts: [[String: String]] = []
-        var deleted: [String] = []
-        for (id, data) in pending {
-            if String(data: data, encoding: .utf8) == "DELETE" { deleted.append(id) }
-            else if let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] { upserts.append(object) }
+        // Always send the complete current library. A delta-only scan can lose newly added
+        // tracks if the WebView is still loading when the first native scan finishes.
+        bridge.send("applyFileChanges", payload: [
+            "upserts": current,
+            "deleted": deleted,
+            "folder": "On My iPhone/VYBE/VYBE Music",
+            "count": current.count
+        ])
+    }
+
+    func importAudioFiles(_ urls: [URL]) -> (count: Int, error: String?) {
+        var imported = 0
+        var failures: [String] = []
+        let allowed = audioExtensions
+        for source in urls {
+            guard allowed.contains(source.pathExtension.lowercased()) else {
+                failures.append(source.lastPathComponent + " (unsupported format)")
+                continue
+            }
+            let access = source.startAccessingSecurityScopedResource()
+            defer { if access { source.stopAccessingSecurityScopedResource() } }
+            var destination = musicFolder.appendingPathComponent(source.lastPathComponent)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                let stem = source.deletingPathExtension().lastPathComponent
+                let ext = source.pathExtension
+                var suffix = 2
+                repeat {
+                    destination = musicFolder.appendingPathComponent("\(stem) (\(suffix)).\(ext)")
+                    suffix += 1
+                } while FileManager.default.fileExists(atPath: destination.path)
+            }
+            do {
+                try FileManager.default.copyItem(at: source, to: destination)
+                imported += 1
+            } catch {
+                failures.append(source.lastPathComponent + " (" + error.localizedDescription + ")")
+            }
         }
-        bridge.send("applyFileChanges", payload: ["upserts": upserts, "deleted": deleted, "folder": "On My iPhone/VYBE/VYBE Music", "count": current.count])
+        let message = failures.isEmpty ? nil : failures.joined(separator: ", ")
+        return (imported, message)
     }
 
     func acknowledge(ids: [String]) {
