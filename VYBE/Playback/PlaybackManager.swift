@@ -18,6 +18,7 @@ final class PlaybackManager {
     private var hapticsEnabled = false
     private var previousLevel = 0.0
     private var lastHapticTime = Date.distantPast
+    private var sleepTimer: Timer?
 
     var onAudioLevel: ((Double) -> Void)?
     var onPlaybackProgress: ((Double, Double, Bool) -> Void)?
@@ -214,7 +215,21 @@ final class PlaybackManager {
         isPlaying ? pause() : resume()
     }
 
+    func scheduleSleepTimer(seconds: Double) {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        guard seconds > 0 else { return }
+        sleepTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.pause()
+                self?.sleepTimer = nil
+            }
+        }
+    }
+
     func stop() {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
         meterTimer?.invalidate()
         meterTimer = nil
         player?.stop()

@@ -13,6 +13,7 @@ final class VYBEWebBridge: ObservableObject {
     var toggle: (() -> Void)?
     var setHaptics: ((Bool) -> Void)?
     var seek: ((Double) -> Void)?
+    var setSleepTimer: ((Double) -> Void)?
     var editMetadata: (([String: Any]) -> Void)?
 
     func send(_ function: String, payload: Any) {
@@ -29,7 +30,7 @@ struct VYBEWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let content = WKUserContentController()
-        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "updateMetadata"].forEach {
+        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "setSleepTimer", "updateMetadata"].forEach {
             content.add(context.coordinator, name: $0)
         }
         let config = WKWebViewConfiguration()
@@ -62,6 +63,10 @@ struct VYBEWebView: UIViewRepresentable {
                 if let body = message.body as? [String: Any], let seconds = body["seconds"] as? Double {
                     bridge.seek?(seconds)
                 }
+            case "setSleepTimer":
+                if let body = message.body as? [String: Any], let seconds = body["seconds"] as? Double {
+                    bridge.setSleepTimer?(seconds)
+                }
             case "setHapticsEnabled":
                 if let body = message.body as? [String: Any] {
                     bridge.setHaptics?(body["enabled"] as? Bool ?? false)
@@ -92,6 +97,7 @@ struct VYBEWebRoot: View {
                 bridge.toggle = { PlaybackManager.shared.togglePlayback() }
                 bridge.setHaptics = { PlaybackManager.shared.setHapticsEnabled($0) }
                 bridge.seek = { PlaybackManager.shared.seek(to: $0) }
+                bridge.setSleepTimer = { PlaybackManager.shared.scheduleSleepTimer(seconds: $0) }
                 PlaybackManager.shared.onPlaybackProgress = { [weak bridge] current, duration, playing in
                     bridge?.send("playbackProgress", payload: ["current": current, "duration": duration, "playing": playing])
                 }
