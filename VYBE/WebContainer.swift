@@ -9,7 +9,7 @@ import Darwin
 final class VYBEWebBridge: ObservableObject {
     weak var webView: WKWebView?
     var sync: (() -> Void)?
-    var play: ((String, String, String, String) -> Void)?
+    var play: ((String, String, String, String, Double) -> Void)?
     var toggle: (() -> Void)?
     var setHaptics: ((Bool) -> Void)?
     var seek: ((Double) -> Void)?
@@ -75,7 +75,7 @@ struct VYBEWebView: UIViewRepresentable {
                 guard let body = message.body as? [String: Any],
                       let url = body["url"] as? String,
                       let title = body["title"] as? String else { return }
-                bridge.play?(url, title, body["artist"] as? String ?? "Unknown Artist", body["artwork"] as? String ?? "")
+                bridge.play?(url, title, body["artist"] as? String ?? "Unknown Artist", body["artwork"] as? String ?? "", body["crossfade"] as? Double ?? 0)
             case "updateMetadata":
                 if let body = message.body as? [String: Any] { bridge.editMetadata?(body) }
             default: break
@@ -107,9 +107,11 @@ struct VYBEWebRoot: View {
                 PlaybackManager.shared.onAudioLevel = { [weak bridge] level in
                     bridge?.send("audioLevel", payload: ["level": level])
                 }
-                bridge.play = { path, title, artist, artwork in
-                    PlaybackManager.shared.play(url: URL(fileURLWithPath: path), title: title, artist: artist, artworkBase64: artwork.isEmpty ? nil : artwork)
+                bridge.play = { path, title, artist, artwork, crossfade in
+                    PlaybackManager.shared.play(url: URL(fileURLWithPath: path), title: title, artist: artist, artworkBase64: artwork.isEmpty ? nil : artwork, crossfadeDuration: crossfade)
                 }
+                PlaybackManager.shared.onTrackEnded = { [weak bridge] in bridge?.send("trackEnded", payload: [:]) }
+                PlaybackManager.shared.onPreviousTrack = { [weak bridge] in bridge?.send("previousTrack", payload: [:]) }
                 bridge.editMetadata = { body in
                     library.updateMetadata(body, bridge: bridge)
                 }

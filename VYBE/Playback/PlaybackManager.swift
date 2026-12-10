@@ -7,10 +7,14 @@ import CoreHaptics
 
 @MainActor
 @Observable
-final class PlaybackManager {
+final class PlaybackManager: NSObject, AVAudioPlayerDelegate {
     static let shared = PlaybackManager()
 
     private var player: AVAudioPlayer?
+    private var outgoingPlayer: AVAudioPlayer?
+    private var crossfadeTimer: Timer?
+    var onTrackEnded: (() -> Void)?
+    var onPreviousTrack: (() -> Void)?
     private var meterTimer: Timer?
     private var hapticEngine: CHHapticEngine?
     private var remoteCommandsConfigured = false
@@ -29,7 +33,8 @@ final class PlaybackManager {
     var currentArtist = "Your library is waiting"
     var progress: Double = 0
 
-    private init() {
+    private override init() {
+        super.init()
         configureAudioSession()
         configureRemoteCommands()
         configureHaptics()
@@ -111,6 +116,10 @@ final class PlaybackManager {
             Task { @MainActor in self?.togglePlayback() }
             return .success
         }
+        commands.nextTrackCommand.isEnabled = true
+        commands.previousTrackCommand.isEnabled = true
+        commands.nextTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.onTrackEnded?() }; return .success }
+        commands.previousTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.onPreviousTrack?() }; return .success }
     }
 
     private func updateNowPlayingInfo() {
@@ -126,14 +135,19 @@ final class PlaybackManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
-    func play(url: URL, title: String, artist: String, artworkBase64: String? = nil) {
-        stop()
+    func play(url: URL, title: String, artist: String, artworkBase64: String? = nil, crossfadeDuration: Double = 0) {
+        let oldPlayer = player
+        meterTimer?.invalidate(); meterTimer = nil; lastPlaybackSampleAt = nil
+        crossfadeTimer?.invalidate(); crossfadeTimer = nil
+        outgoingPlayer?.stop(); outgoingPlayer = nil
+        sleepTimer?.invalidate(); sleepTimer = nil
         configureAudioSession()
         currentTitle = title
         currentArtist = artist
         do {
             let audioPlayer = try AVAudioPlayer(contentsOf: url)
             audioPlayer.isMeteringEnabled = true
+            audioPlayer.delegate = self
             audioPlayer.prepareToPlay()
             player = audioPlayer
             if let artworkBase64,
@@ -146,7 +160,27 @@ final class PlaybackManager {
                     MPMediaItemPropertyArtwork: artwork
                 ]
             }
-            audioPlayer.play()
+            if let oldPlayer, oldPlayer.isPlaying, crossfadeDuration > 0 {
+                outgoingPlayer = oldPlayer
+                audioPlayer.volume = 0
+                audioPlayer.play()
+                player = audioPlayer
+                let steps = max(1, Int(crossfadeDuration / 0.05))
+                var step = 0
+                crossfadeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self, weak audioPlayer, weak oldPlayer] timer in
+                    guard let self, let audioPlayer, let oldPlayer else { timer.invalidate(); return }
+                    step += 1
+                    let fraction = min(1, Double(step) / Double(steps))
+                    audioPlayer.volume = Float(fraction)
+                    oldPlayer.volume = Float(1 - fraction)
+                    if fraction >= 1 { timer.invalidate(); oldPlayer.stop(); self.outgoingPlayer = nil; self.crossfadeTimer = nil }
+                }
+            } else {
+                oldPlayer?.stop()
+                audioPlayer.volume = 1
+                audioPlayer.play()
+                player = audioPlayer
+            }
             isPlaying = true
             updateNowPlayingInfo()
             startMetering()
@@ -154,6 +188,15 @@ final class PlaybackManager {
             print("VYBE playback error: \(error.localizedDescription)")
             isPlaying = false
         }
+    }
+
+    func audioPlayerDidFinishPlaying(_ finishedPlayer: AVAudioPlayer, successfully flag: Bool) {
+        guard finishedPlayer === player else { return }
+        meterTimer?.invalidate(); meterTimer = nil; isPlaying = false; lastPlaybackSampleAt = nil
+        onAudioLevel?(0)
+        onPlaybackProgress?(finishedPlayer.duration, finishedPlayer.duration, false)
+        updateNowPlayingInfo()
+        if flag { onTrackEnded?() }
     }
 
     private func startMetering() {
@@ -240,6 +283,8 @@ final class PlaybackManager {
     func stop() {
         sleepTimer?.invalidate()
         sleepTimer = nil
+        crossfadeTimer?.invalidate(); crossfadeTimer = nil
+        outgoingPlayer?.stop(); outgoingPlayer = nil
         meterTimer?.invalidate()
         meterTimer = nil
         lastPlaybackSampleAt = nil
