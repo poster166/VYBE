@@ -20,10 +20,27 @@ final class VYBEWebBridge: ObservableObject {
     var syncLyrics: (([String: Any]) -> Void)?
 
     func send(_ function: String, payload: Any) {
-        guard JSONSerialization.isValidJSONObject(payload),
-              let data = try? JSONSerialization.data(withJSONObject: payload),
-              let json = String(data: data, encoding: .utf8) else { return }
-        webView?.evaluateJavaScript("window.VYBE && window.VYBE.\(function)(\(json))")
+        guard let webView else {
+            reportBridgeError("Web view is not available.")
+            return
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.fragmentsAllowed]),
+              let json = String(data: data, encoding: .utf8) else {
+            reportBridgeError("Could not encode the music library response.")
+            return
+        }
+        let script = "if (window.VYBE && typeof window.VYBE.\(function) === 'function') { window.VYBE.\(function)(\(json)); } else { throw new Error('VYBE JavaScript callback \\\(function) is unavailable'); }"
+        webView.evaluateJavaScript(script) { _, error in
+            guard let error else { return }
+            let message = "Library sync failed: " + error.localizedDescription
+            let escaped = message.replacingOccurrences(of: "\\\\", with: "\\\\\\\\").replacingOccurrences(of: "'", with: "\\\\'")
+            webView.evaluateJavaScript("['syncStatus','settingsSyncStatus'].forEach(id => { const el=document.getElementById(id); if(el) el.textContent='\\(escaped)'; });")
+        }
+    }
+
+    private func reportBridgeError(_ message: String) {
+        let escaped = message.replacingOccurrences(of: "'", with: "\\\\'")
+        webView?.evaluateJavaScript("['syncStatus','settingsSyncStatus'].forEach(id => { const el=document.getElementById(id); if(el) el.textContent='\\(escaped)'; });")
     }
 }
 
@@ -111,8 +128,12 @@ struct VYBEWebRoot: View {
     @StateObject private var bridge = VYBEWebBridge()
 
     var body: some View {
-        VYBEWebView(bridge: bridge)
-            .ignoresSafeArea(edges: .top)
+        GeometryReader { geometry in
+            VYBEWebView(bridge: bridge)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .background(Color.black)
+        }
+            .ignoresSafeArea()
             .background(Color.black)
             .onAppear {
                 let library = FileLibraryManager.shared
