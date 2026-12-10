@@ -1,3 +1,9 @@
+import Foundation
+import SwiftUI
+import AVFoundation
+import CryptoKit
+import Darwin
+
 @MainActor
 final class FileLibraryManager {
     static let shared = FileLibraryManager()
@@ -8,7 +14,6 @@ final class FileLibraryManager {
     private var source: DispatchSourceFileSystemObject?
     private var debounce: DispatchWorkItem?
     private var onChange: (() -> Void)?
-    private var lastDeliveredIDs: [String] = []
 
     private var musicFolder: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -16,14 +21,13 @@ final class FileLibraryManager {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }
-
     private init() {}
 
     func startWatching(onChange: @escaping () -> Void) {
         self.onChange = onChange
         armWatcher()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.scanAndDeliverCurrent() }
+            Task { @MainActor in self?.onChange?() }
         }
     }
 
@@ -37,7 +41,7 @@ final class FileLibraryManager {
             self.debounce?.cancel()
             let item = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                self.scanAndDeliverCurrent()
+                self.onChange?()
                 self.armWatcher()
             }
             self.debounce = item
@@ -48,36 +52,28 @@ final class FileLibraryManager {
         watcher.resume()
     }
 
-    private func scanAndDeliverCurrent() {
-        if let onChange { onChange() }
-    }
-
     func scanAndDeliver(to bridge: VYBEWebBridge) {
         let current = scanTracks()
         let old = defaults.dictionary(forKey: snapshotKey) as? [String: String] ?? [:]
         var next: [String: String] = [:]
         var pending = defaults.dictionary(forKey: pendingKey) as? [String: Data] ?? [:]
-        let currentIDs = Set(current.map { $0["id"] ?? "" })
+        let currentIDs = Set(current.compactMap { $0["id"] })
         for track in current {
-            guard let id = track["id"], let url = track["url"] else { continue }
-            let attrs = (try? FileManager.default.attributesOfItem(atPath: url))
+            guard let id = track["id"], let path = track["url"] else { continue }
+            let attrs = try? FileManager.default.attributesOfItem(atPath: path)
             let fingerprint = "\((attrs?[.size] as? NSNumber)?.stringValue ?? "0")-\((attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
             next[id] = fingerprint
-            if old[id] != fingerprint || old[id] == nil {
-                if let data = try? JSONSerialization.data(withJSONObject: track) { pending[id] = data }
-            }
+            if old[id] != fingerprint, let data = try? JSONSerialization.data(withJSONObject: track) { pending[id] = data }
         }
         for id in old.keys where !currentIDs.contains(id) { pending[id] = Data("DELETE".utf8) }
         defaults.set(next, forKey: snapshotKey)
         defaults.set(pending, forKey: pendingKey)
-
         var upserts: [[String: String]] = []
         var deleted: [String] = []
         for (id, data) in pending {
             if String(data: data, encoding: .utf8) == "DELETE" { deleted.append(id) }
             else if let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] { upserts.append(object) }
         }
-        lastDeliveredIDs = Array(pending.keys)
         bridge.send("applyFileChanges", payload: ["upserts": upserts, "deleted": deleted, "folder": "On My iPhone/VYBE/VYBE Music", "count": current.count])
     }
 
@@ -99,42 +95,24 @@ final class FileLibraryManager {
             var artist = "Unknown Artist"
             var album = ""
             var artwork = ""
-            if let file = AudioFile(path: url.path), file.isValid {
-                title = file.tag.title.isEmpty ? title : file.tag.title
-                artist = file.tag.artist.isEmpty ? artist : file.tag.artist
-                album = file.tag.album
-                if let picture = file.pictures.first {
-                    artwork = picture.data.base64EncodedString()
-                }
+            let asset = AVURLAsset(url: url)
+            for item in asset.commonMetadata {
+                guard let key = item.commonKey?.rawValue else { continue }
+                if key == AVMetadataKey.commonKeyTitle.rawValue, let value = item.stringValue { title = value }
+                if key == AVMetadataKey.commonKeyArtist.rawValue, let value = item.stringValue { artist = value }
+                if key == AVMetadataKey.commonKeyAlbumName.rawValue, let value = item.stringValue { album = value }
+                if key == AVMetadataKey.commonKeyArtwork.rawValue, let data = item.dataValue { artwork = data.base64EncodedString() }
             }
-            tracks.append(["id": id, "title": title, "artist": artist, "album": album,
-                           "url": url.path, "fileName": url.lastPathComponent,
-                           "provider": "Local", "artwork": artwork])
+            tracks.append(["id": id, "title": title, "artist": artist, "album": album, "url": url.path,
+                           "fileName": url.lastPathComponent, "provider": "Local", "artwork": artwork])
         }
         return tracks.sorted { ($0["title"] ?? "").localizedCaseInsensitiveCompare($1["title"] ?? "") == .orderedAscending }
     }
 
     func updateMetadata(_ body: [String: Any], bridge: VYBEWebBridge) {
-        guard let id = body["id"] as? String,
-              let path = body["url"] as? String,
-              let file = AudioFile(path: path), file.isValid else {
-            bridge.send("metadataUpdateFailed", payload: ["id": body["id"] as? String ?? "", "message": "This audio file could not be opened for metadata editing."])
-            return
-        }
-        file.tag.title = (body["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        file.tag.artist = (body["artist"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        file.tag.album = (body["album"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if let base64 = body["artwork"] as? String, !base64.isEmpty,
-           let data = Data(base64Encoded: base64) {
-            let mime = (body["artworkMime"] as? String) ?? "image/jpeg"
-            file.setPictures([Picture(data: data, mimeType: mime, description: "VYBE cover", pictureType: .frontCover)])
-        }
-        do {
-            try file.save()
-            scanAndDeliver(to: bridge)
-            bridge.send("metadataUpdated", payload: ["id": id, "title": body["title"] as? String ?? "", "artist": body["artist"] as? String ?? "", "album": body["album"] as? String ?? ""])
-        } catch {
-            bridge.send("metadataUpdateFailed", payload: ["id": id, "message": "The file could not save its tags: \(error.localizedDescription)"])
-        }
+        bridge.send("metadataUpdateFailed", payload: [
+            "id": body["id"] as? String ?? "",
+            "message": "Writing embedded audio tags is not available in this build yet. Your original audio file has not been changed."
+        ])
     }
 }
