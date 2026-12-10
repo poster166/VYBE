@@ -9,7 +9,7 @@ import Darwin
 final class VYBEWebBridge: ObservableObject {
     weak var webView: WKWebView?
     var sync: (() -> Void)?
-    var play: ((String, String, String, [String: String]) -> Void)?
+    var play: ((String, String, String, String) -> Void)?
     var toggle: (() -> Void)?
     var editMetadata: (([String: Any]) -> Void)?
 
@@ -60,7 +60,7 @@ struct VYBEWebView: UIViewRepresentable {
                 guard let body = message.body as? [String: Any],
                       let url = body["url"] as? String,
                       let title = body["title"] as? String else { return }
-                bridge.play?(url, title, body["artist"] as? String ?? "Unknown Artist", [:])
+                bridge.play?(url, title, body["artist"] as? String ?? "Unknown Artist", body["artwork"] as? String ?? "")
             case "updateMetadata":
                 if let body = message.body as? [String: Any] { bridge.editMetadata?(body) }
             default: break
@@ -80,8 +80,8 @@ struct VYBEWebRoot: View {
                 let library = FileLibraryManager.shared
                 bridge.sync = { library.scanAndDeliver(to: bridge) }
                 bridge.toggle = { PlaybackManager.shared.togglePlayback() }
-                bridge.play = { path, title, artist, _ in
-                    PlaybackManager.shared.play(url: URL(fileURLWithPath: path), title: title, artist: artist)
+                bridge.play = { path, title, artist, artwork in
+                    PlaybackManager.shared.play(url: URL(fileURLWithPath: path), title: title, artist: artist, artworkBase64: artwork.isEmpty ? nil : artwork)
                 }
                 bridge.editMetadata = { body in
                     library.updateMetadata(body, bridge: bridge)

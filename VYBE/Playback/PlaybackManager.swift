@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 import Observation
+import UIKit
 
 @MainActor
 @Observable
@@ -68,13 +69,24 @@ final class PlaybackManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
-    func play(url: URL, title: String, artist: String, headers: [String: String] = [:]) {
+    func play(url: URL, title: String, artist: String, artworkBase64: String? = nil) {
         configureAudioSession()
         currentTitle = title
         currentArtist = artist
-        let options: [String: Any]? = headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
-        let asset = AVURLAsset(url: url, options: options)
+        let asset = AVURLAsset(url: url)
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        if let artworkBase64,
+           let data = Data(base64Encoded: artworkBase64),
+           let image = UIImage(data: data) {
+            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+                MPMediaItemPropertyTitle: title,
+                MPMediaItemPropertyArtist: artist,
+                MPMediaItemPropertyArtwork: artwork
+            ]
+        } else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        }
         player?.play()
         isPlaying = true
         updateNowPlayingInfo()
