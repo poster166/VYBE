@@ -20,6 +20,7 @@ final class PlaybackManager {
     private var lastHapticTime = Date.distantPast
 
     var onAudioLevel: ((Double) -> Void)?
+    var onPlaybackProgress: ((Double, Double, Bool) -> Void)?
     var isPlaying = false
     var currentTitle = "Choose something to play"
     var currentArtist = "Your library is waiting"
@@ -178,6 +179,7 @@ final class PlaybackManager {
         }
         previousLevel = level
         progress = player.duration > 0 ? player.currentTime / player.duration : 0
+        onPlaybackProgress?(player.currentTime, player.duration, player.isPlaying)
     }
 
     private func resume() {
@@ -195,7 +197,16 @@ final class PlaybackManager {
         meterTimer = nil
         onAudioLevel?(0)
         isPlaying = false
+        if let player { onPlaybackProgress?(player.currentTime, player.duration, false) }
         updateNowPlayingInfo()
+    }
+
+    func seek(to seconds: Double) {
+        guard let player, player.duration.isFinite, player.duration > 0 else { return }
+        player.currentTime = min(max(0, seconds), player.duration)
+        progress = player.currentTime / player.duration
+        updateNowPlayingInfo()
+        onPlaybackProgress?(player.currentTime, player.duration, player.isPlaying)
     }
 
     func togglePlayback() {
@@ -211,6 +222,7 @@ final class PlaybackManager {
         isPlaying = false
         progress = 0
         onAudioLevel?(0)
+        onPlaybackProgress?(0, 0, false)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 }

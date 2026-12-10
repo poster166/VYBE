@@ -10,6 +10,8 @@
 .immTop{display:flex;justify-content:space-between;align-items:center;color:#c9c1d2}.immClose{background:#ffffff12;border-radius:50%;width:40px;height:40px;font-size:20px}
 .immArt{width:min(76vw,340px);aspect-ratio:1;margin:8vh auto 28px;border-radius:22px;object-fit:cover;background:linear-gradient(135deg,#38234d,#171320);box-shadow:0 18px 55px #0009}
 .immMeta{text-align:center}.immMeta h2{font-size:24px;margin:0 0 7px}.immMeta p{color:var(--muted);margin:0}
+
+.immTimeline{margin:4px 2px 0}.seekTrack{width:100%;accent-color:#ad70ff;height:4px;display:block;cursor:pointer}.timeLabels{display:flex;justify-content:space-between;color:#aaa3b5;font-size:12px;margin-top:9px;font-variant-numeric:tabular-nums}
 .immControls{display:flex;align-items:center;justify-content:center;gap:35px;margin:28px 0}.immControls button{background:#ffffff12;border-radius:50%;width:54px;height:54px;font-size:21px}.immControls .big{width:68px;height:68px;background:#ad70ff;color:#160d20;font-size:26px}
 .immSettings{margin-top:auto;background:#17141f;border:1px solid var(--line);border-radius:18px;padding:16px}.immSettings h3{font-size:15px;margin:0 0 12px}.controlRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}.controlRow:last-child{border:0}.controlRow input[type=color]{width:42px;height:30px;padding:0;border:0;background:none}.controlRow input[type=checkbox]{accent-color:#ad70ff;width:19px;height:19px}.immHint{font-size:11px;color:var(--muted);line-height:1.45;margin-top:10px}
 </style></head><body>
@@ -29,7 +31,7 @@
  <div class="immTop"><span>NOW PLAYING</span><button class="immClose" onclick="closeImmersive()">×</button></div>
  <img id="immArtwork" class="immArt" alt="Album artwork">
  <div class="immMeta"><h2 id="immTitle">Nothing playing</h2><p id="immArtist">Choose a track</p></div>
- <div class="immControls"><button onclick="previousTrack()">‹</button><button class="big" onclick="togglePlayback()">Ⅱ</button><button onclick="nextTrack()">›</button></div>
+ <div class="immTimeline"><input id="seekBar" class="seekTrack" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek through track" oninput="previewSeek(this.value)" onchange="commitSeek(this.value)"><div class="timeLabels"><span id="elapsedTime">0:00</span><span id="remainingTime">−0:00</span></div></div>\n <div class="immControls"><button onclick="previousTrack()">‹</button><button class="big" onclick="togglePlayback()">Ⅱ</button><button onclick="nextTrack()">›</button></div>
  <div class="immSettings">
   <h3>Immersive effects</h3>
   <div class="controlRow"><span>Music-reactive edge glow</span><input id="edgeEnabled" type="checkbox" checked onchange="saveImmersiveSettings()"></div>
@@ -57,10 +59,10 @@ function searchFromHome(v){showPage('search',document.querySelectorAll('.tab')[1
 function playTrack(id){let t=state.tracks.find(x=>x.id===id);if(!t)return;current=t;document.getElementById('mini').classList.remove('hide');document.getElementById('miniTitle').textContent=t.title;document.getElementById('miniArtist').textContent=t.artist||'Unknown Artist';state.plays.unshift({id:t.id,date:Date.now()});state.plays=state.plays.slice(0,100);save();renderRecent();native('playTrack',{url:t.url,title:t.title,artist:t.artist||'Unknown Artist',artwork:t.artwork||''})}
 
 function togglePlayback(){native('togglePlayback')}
-let immersivePrefs={edge:true,color:'#ad70ff',auto:false,haptics:false},audioLevel=0;
+let immersivePrefs={edge:true,color:'#ad70ff',auto:false,haptics:false},audioLevel=0,playbackDuration=0,seekPreview=false;
 try{immersivePrefs={...immersivePrefs,...JSON.parse(localStorage.getItem('vybe.immersive.v1')||'{}')}}catch(e){}
 function openImmersive(){if(!current)return;document.getElementById('immersive').classList.add('open');updateImmersiveTrack();loadImmersivePrefs()}
-function closeImmersive(){document.getElementById('immersive').classList.remove('open');document.getElementById('edgeGlow').style.opacity=0}
+function closeImmersive(){document.getElementById('immersive').classList.remove('open');document.getElementById('edgeGlow').style.opacity=0;seekPreview=false}\nfunction formatTime(seconds){if(!Number.isFinite(seconds)||seconds<0)seconds=0;let s=Math.floor(seconds),m=Math.floor(s/60);return m+':'+String(s%60).padStart(2,'0')}\nfunction previewSeek(value){seekPreview=true;let seconds=playbackDuration*(Number(value)/1000);document.getElementById('elapsedTime').textContent=formatTime(seconds);document.getElementById('remainingTime').textContent='−'+formatTime(Math.max(0,playbackDuration-seconds))}\nfunction commitSeek(value){let seconds=playbackDuration*(Number(value)/1000);native('seekPlayback',{seconds});seekPreview=false}\nfunction updatePlaybackProgress(result){let currentTime=Math.max(0,Number(result.current)||0),duration=Math.max(0,Number(result.duration)||0);playbackDuration=duration;if(!seekPreview){document.getElementById('seekBar').value=duration?Math.round(currentTime/duration*1000):0;document.getElementById('elapsedTime').textContent=formatTime(currentTime);document.getElementById('remainingTime').textContent='−'+formatTime(Math.max(0,duration-currentTime))}}
 function updateImmersiveTrack(){if(!current)return;document.getElementById('immTitle').textContent=current.title||'Unknown title';document.getElementById('immArtist').textContent=current.artist||'Unknown Artist';let img=document.getElementById('immArtwork');img.src=current.artwork?'data:image/jpeg;base64,'+current.artwork:'';if(immersivePrefs.auto&&current.artwork)sampleArtworkColor(img)}
 function loadImmersivePrefs(){document.getElementById('edgeEnabled').checked=immersivePrefs.edge;document.getElementById('edgeColor').value=immersivePrefs.color;document.getElementById('autoColor').checked=immersivePrefs.auto;document.getElementById('hapticsEnabled').checked=immersivePrefs.haptics;applyEdgeColor()}
 function saveImmersiveSettings(){immersivePrefs={edge:document.getElementById('edgeEnabled').checked,color:document.getElementById('edgeColor').value,auto:document.getElementById('autoColor').checked,haptics:document.getElementById('hapticsEnabled').checked};localStorage.setItem('vybe.immersive.v1',JSON.stringify(immersivePrefs));native('setHapticsEnabled',{enabled:immersivePrefs.haptics});applyEdgeColor();if(immersivePrefs.auto)sampleArtworkColor(document.getElementById('immArtwork'))}
@@ -77,8 +79,7 @@ window.VYBE={
  applyFileChanges(batch){let changed=[];for(const t of batch.upserts||[]){let index=state.tracks.findIndex(x=>x.id===t.id);if(index>=0)state.tracks[index]=t;else state.tracks.push(t);changed.push(t.id)}let deleted=new Set(batch.deleted||[]);state.tracks=state.tracks.filter(t=>!deleted.has(t.id));state.plays=(state.plays||[]).filter(p=>!deleted.has(p.id));save();render();document.getElementById('syncStatus').textContent=state.tracks.length+' songs · '+batch.folder;native('syncAck',{ids:changed.concat(batch.deleted||[])})},
  metadataUpdated(result){let t=state.tracks.find(x=>x.id===result.id);if(t){t.title=result.title;t.artist=result.artist;t.album=result.album}save();render();document.getElementById('editStatus').textContent='Saved into the audio file.';setTimeout(closeEditor,650)},
  metadataUpdateFailed(result){document.getElementById('editStatus').textContent=result.message||'Metadata could not be saved.'},
- audioLevel(result){audioLevel=Math.max(0,Math.min(1,Number(result.level)||0));let glow=document.getElementById('edgeGlow');glow.style.opacity=immersivePrefs.edge&&document.getElementById('immersive').classList.contains('open')?String(Math.min(.95,.12+audioLevel*.83)):'0';}
-
+ audioLevel(result){audioLevel=Math.max(0,Math.min(1,Number(result.level)||0));let glow=document.getElementById('edgeGlow');glow.style.opacity=immersivePrefs.edge&&document.getElementById('immersive').classList.contains('open')?String(Math.min(.95,.12+audioLevel*.83)):'0';},\n playbackProgress(result){updatePlaybackProgress(result)}\n
 };
 loadImmersivePrefs();render();syncLibrary();
 </script></body></html>

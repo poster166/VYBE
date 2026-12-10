@@ -12,6 +12,7 @@ final class VYBEWebBridge: ObservableObject {
     var play: ((String, String, String, String) -> Void)?
     var toggle: (() -> Void)?
     var setHaptics: ((Bool) -> Void)?
+    var seek: ((Double) -> Void)?
     var editMetadata: (([String: Any]) -> Void)?
 
     func send(_ function: String, payload: Any) {
@@ -28,7 +29,7 @@ struct VYBEWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let content = WKUserContentController()
-        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "updateMetadata"].forEach {
+        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "updateMetadata"].forEach {
             content.add(context.coordinator, name: $0)
         }
         let config = WKWebViewConfiguration()
@@ -57,6 +58,10 @@ struct VYBEWebView: UIViewRepresentable {
                     FileLibraryManager.shared.acknowledge(ids: body["ids"] as? [String] ?? [])
                 }
             case "togglePlayback": bridge.toggle?()
+            case "seekPlayback":
+                if let body = message.body as? [String: Any], let seconds = body["seconds"] as? Double {
+                    bridge.seek?(seconds)
+                }
             case "setHapticsEnabled":
                 if let body = message.body as? [String: Any] {
                     bridge.setHaptics?(body["enabled"] as? Bool ?? false)
@@ -86,6 +91,10 @@ struct VYBEWebRoot: View {
                 bridge.sync = { library.scanAndDeliver(to: bridge) }
                 bridge.toggle = { PlaybackManager.shared.togglePlayback() }
                 bridge.setHaptics = { PlaybackManager.shared.setHapticsEnabled($0) }
+                bridge.seek = { PlaybackManager.shared.seek(to: $0) }
+                PlaybackManager.shared.onPlaybackProgress = { [weak bridge] current, duration, playing in
+                    bridge?.send("playbackProgress", payload: ["current": current, "duration": duration, "playing": playing])
+                }
                 PlaybackManager.shared.onAudioLevel = { [weak bridge] level in
                     bridge?.send("audioLevel", payload: ["level": level])
                 }
