@@ -19,10 +19,12 @@ targets:
       - VYBE/WebContainer.swift
       - VYBE/Models/LibraryModels.swift
       - VYBE/Playback/PlaybackManager.swift
-    resources:
-      - VYBE/Web/index.html
+      - VYBE/Web
     info:
       path: VYBE/Info.plist
+      properties:
+        UIBackgroundModes:
+          - audio
     settings:
       base:
         PRODUCT_NAME: VYBE
