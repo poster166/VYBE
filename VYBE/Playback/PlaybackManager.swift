@@ -3,14 +3,23 @@ import AVFoundation
 import MediaPlayer
 import Observation
 import UIKit
+import CoreHaptics
 
 @MainActor
 @Observable
 final class PlaybackManager {
     static let shared = PlaybackManager()
 
-    private var player: AVPlayer?
+    private var player: AVAudioPlayer?
+    private var meterTimer: Timer?
+    private var hapticEngine: CHHapticEngine?
     private var remoteCommandsConfigured = false
+    private var hapticsAvailable = false
+    private var hapticsEnabled = false
+    private var previousLevel = 0.0
+    private var lastHapticTime = Date.distantPast
+
+    var onAudioLevel: ((Double) -> Void)?
     var isPlaying = false
     var currentTitle = "Choose something to play"
     var currentArtist = "Your library is waiting"
@@ -19,6 +28,7 @@ final class PlaybackManager {
     private init() {
         configureAudioSession()
         configureRemoteCommands()
+        configureHaptics()
     }
 
     private func configureAudioSession() {
@@ -28,6 +38,53 @@ final class PlaybackManager {
             try session.setActive(true)
         } catch {
             print("VYBE audio session error: \(error.localizedDescription)")
+        }
+    }
+
+    private func configureHaptics() {
+        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
+        hapticsAvailable = true
+        do {
+            let engine = try CHHapticEngine()
+            engine.isAutoShutdownEnabled = true
+            engine.resetHandler = { [weak self] in
+                Task { @MainActor in
+                    try? self?.hapticEngine?.start()
+                }
+            }
+            try engine.start()
+            hapticEngine = engine
+        } catch {
+            print("VYBE haptics unavailable: \(error.localizedDescription)")
+        }
+    }
+
+    func setHapticsEnabled(_ enabled: Bool) {
+        hapticsEnabled = enabled && hapticsAvailable
+        if hapticsEnabled, hapticEngine == nil {
+            configureHaptics()
+        }
+        if hapticsEnabled {
+            try? hapticEngine?.start()
+        }
+    }
+
+    private func playHaptic(intensity: Float) {
+        guard hapticsEnabled, let hapticEngine else { return }
+        let event = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: min(1, max(0.15, intensity))),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.45)
+            ],
+            relativeTime: 0
+        )
+        do {
+            let pattern = try CHHapticPattern(events: [event], parameters: [])
+            let player = try hapticEngine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            print("VYBE haptic pulse error: \(error.localizedDescription)")
         }
     }
 
@@ -58,38 +115,69 @@ final class PlaybackManager {
             MPMediaItemPropertyArtist: currentArtist,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
         ]
-        if let item = player?.currentItem {
-            let duration = item.duration.seconds
-            if duration.isFinite && duration > 0 {
-                info[MPMediaItemPropertyPlaybackDuration] = duration
-            }
-            let elapsed = player?.currentTime().seconds ?? 0
-            if elapsed.isFinite { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed }
+        if let player {
+            info[MPMediaItemPropertyPlaybackDuration] = player.duration
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     func play(url: URL, title: String, artist: String, artworkBase64: String? = nil) {
+        stop()
         configureAudioSession()
         currentTitle = title
         currentArtist = artist
-        let asset = AVURLAsset(url: url)
-        player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        if let artworkBase64,
-           let data = Data(base64Encoded: artworkBase64),
-           let image = UIImage(data: data) {
-            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-                MPMediaItemPropertyTitle: title,
-                MPMediaItemPropertyArtist: artist,
-                MPMediaItemPropertyArtwork: artwork
-            ]
-        } else {
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        do {
+            let audioPlayer = try AVAudioPlayer(contentsOf: url)
+            audioPlayer.isMeteringEnabled = true
+            audioPlayer.prepareToPlay()
+            player = audioPlayer
+            if let artworkBase64,
+               let data = Data(base64Encoded: artworkBase64),
+               let image = UIImage(data: data) {
+                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+                    MPMediaItemPropertyTitle: title,
+                    MPMediaItemPropertyArtist: artist,
+                    MPMediaItemPropertyArtwork: artwork
+                ]
+            }
+            audioPlayer.play()
+            isPlaying = true
+            updateNowPlayingInfo()
+            startMetering()
+        } catch {
+            print("VYBE playback error: \(error.localizedDescription)")
+            isPlaying = false
         }
-        player?.play()
-        isPlaying = true
-        updateNowPlayingInfo()
+    }
+
+    private func startMetering() {
+        meterTimer?.invalidate()
+        previousLevel = 0
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.sampleAudio() }
+        }
+    }
+
+    private func sampleAudio() {
+        guard let player, player.isPlaying else {
+            onAudioLevel?(0)
+            return
+        }
+        player.updateMeters()
+        let power = Double(player.averagePower(forChannel: 0))
+        let level = min(1, max(0, pow(10, power / 20)))
+        onAudioLevel?(level)
+
+        let now = Date()
+        let risingBeat = level > 0.30 && previousLevel < 0.18
+        if risingBeat && now.timeIntervalSince(lastHapticTime) > 0.22 {
+            playHaptic(intensity: Float(min(1, level * 1.8)))
+            lastHapticTime = now
+        }
+        previousLevel = level
+        progress = player.duration > 0 ? player.currentTime / player.duration : 0
     }
 
     private func resume() {
@@ -98,10 +186,14 @@ final class PlaybackManager {
         player.play()
         isPlaying = true
         updateNowPlayingInfo()
+        startMetering()
     }
 
     private func pause() {
         player?.pause()
+        meterTimer?.invalidate()
+        meterTimer = nil
+        onAudioLevel?(0)
         isPlaying = false
         updateNowPlayingInfo()
     }
@@ -112,9 +204,13 @@ final class PlaybackManager {
     }
 
     func stop() {
-        player?.pause()
+        meterTimer?.invalidate()
+        meterTimer = nil
+        player?.stop()
         player = nil
         isPlaying = false
+        progress = 0
+        onAudioLevel?(0)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 }

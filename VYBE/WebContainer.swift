@@ -27,7 +27,7 @@ struct VYBEWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let content = WKUserContentController()
-        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "updateMetadata"].forEach {
+        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "updateMetadata"].forEach {
             content.add(context.coordinator, name: $0)
         }
         let config = WKWebViewConfiguration()
