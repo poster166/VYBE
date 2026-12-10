@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 final class VYBEWebBridge: ObservableObject {
     weak var webView: WKWebView?
     var requestImport: (() -> Void)?
-    var play: ((String, String, String) -> Void)?
+    var play: ((String, String, String, [String: String]) -> Void)?
     var toggle: (() -> Void)?
 
     func receiveImported(_ tracks: [[String: String]]) {
@@ -49,9 +49,12 @@ struct VYBEWebView: UIViewRepresentable {
             case "importAudio": bridge.requestImport?()
             case "togglePlayback": bridge.toggle?()
             case "playTrack":
-                guard let body = message.body as? [String: String],
-                      let url = body["url"], let title = body["title"] else { return }
-                bridge.play?(url, title, body["artist"] ?? "Unknown Artist")
+                guard let body = message.body as? [String: Any],
+                      let url = body["url"] as? String,
+                      let title = body["title"] as? String else { return }
+                let artist = body["artist"] as? String ?? "Unknown Artist"
+                let headers = body["headers"] as? [String: String] ?? [:]
+                bridge.play?(url, title, artist, headers)
             default: break
             }
         }
@@ -73,10 +76,10 @@ struct VYBEWebRoot: View {
             .onAppear {
                 bridge.requestImport = { showingImporter = true }
                 bridge.toggle = { PlaybackManager.shared.togglePlayback() }
-                bridge.play = { path, title, artist in
+                bridge.play = { path, title, artist, headers in
                     let url = URL(string: path).flatMap { $0.scheme == "https" || $0.scheme == "http" ? $0 : nil }
                         ?? URL(fileURLWithPath: path)
-                    PlaybackManager.shared.play(url: url, title: title, artist: artist)
+                    PlaybackManager.shared.play(url: url, title: title, artist: artist, headers: headers)
                 }
             }
     }
