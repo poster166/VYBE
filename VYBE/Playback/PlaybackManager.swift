@@ -182,7 +182,6 @@ final class PlaybackManager {
         let level = min(1, max(0, pow(10, power / 20)))
         onAudioLevel?(level)
 
-        let now = Date()
         let risingBeat = level > 0.30 && previousLevel < 0.18
         if risingBeat && now.timeIntervalSince(lastHapticTime) > 0.22 {
             playHaptic(intensity: Float(min(1, level * 1.8)))
