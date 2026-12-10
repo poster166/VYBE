@@ -20,8 +20,6 @@ targets:
     platform: iOS
     sources:
       - path: VYBE
-    resources:
-      - path: VYBE/Web/index.html
     info:
       properties:
         UIBackgroundModes:
