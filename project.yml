@@ -27,6 +27,7 @@ targets:
     info:
       path: VYBE/Info.plist
       properties:
+        CFBundleVersion: "53"
         UIBackgroundModes:
           - audio
         UIFileSharingEnabled: true
