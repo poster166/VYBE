@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import WebKit
 import UniformTypeIdentifiers
 import CryptoKit

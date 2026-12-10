@@ -49,8 +49,8 @@ final class LyricsSyncManager {
             let segments = result.bestTranscription.segments.map {
                 ["text": $0.substring, "time": $0.timestamp, "duration": $0.duration] as [String: Any]
             }
-            let aligned = self.align(lyrics: lyrics, segments: segments)
             Task { @MainActor in
+                let aligned = self.align(lyrics: lyrics, segments: segments)
                 if aligned.isEmpty {
                     completion(["id": trackID, "success": false, "message": "No vocal timing could be matched. Your imported lyrics are still saved."])
                 } else {
