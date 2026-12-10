@@ -98,6 +98,9 @@ struct VYBEWebRoot: View {
                 bridge.setHaptics = { PlaybackManager.shared.setHapticsEnabled($0) }
                 bridge.seek = { PlaybackManager.shared.seek(to: $0) }
                 bridge.setSleepTimer = { PlaybackManager.shared.scheduleSleepTimer(seconds: $0) }
+                PlaybackManager.shared.onListeningTime = { [weak bridge] seconds in
+                    bridge?.send("listeningTime", payload: ["seconds": seconds])
+                }
                 PlaybackManager.shared.onPlaybackProgress = { [weak bridge] current, duration, playing in
                     bridge?.send("playbackProgress", payload: ["current": current, "duration": duration, "playing": playing])
                 }

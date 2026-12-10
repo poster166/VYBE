@@ -19,7 +19,9 @@ final class PlaybackManager {
     private var previousLevel = 0.0
     private var lastHapticTime = Date.distantPast
     private var sleepTimer: Timer?
+    private var lastPlaybackSampleAt: Date?
 
+    var onListeningTime: ((Double) -> Void)?
     var onAudioLevel: ((Double) -> Void)?
     var onPlaybackProgress: ((Double, Double, Bool) -> Void)?
     var isPlaying = false
@@ -155,6 +157,7 @@ final class PlaybackManager {
     }
 
     private func startMetering() {
+        lastPlaybackSampleAt = Date()
         meterTimer?.invalidate()
         previousLevel = 0
         meterTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
@@ -164,9 +167,16 @@ final class PlaybackManager {
 
     private func sampleAudio() {
         guard let player, player.isPlaying else {
+            lastPlaybackSampleAt = nil
             onAudioLevel?(0)
             return
         }
+        let now = Date()
+        if let lastPlaybackSampleAt {
+            let elapsed = min(2.0, max(0, now.timeIntervalSince(lastPlaybackSampleAt)))
+            if elapsed > 0 { onListeningTime?(elapsed) }
+        }
+        lastPlaybackSampleAt = now
         player.updateMeters()
         let power = Double(player.averagePower(forChannel: 0))
         let level = min(1, max(0, pow(10, power / 20)))
@@ -196,6 +206,7 @@ final class PlaybackManager {
         player?.pause()
         meterTimer?.invalidate()
         meterTimer = nil
+        lastPlaybackSampleAt = nil
         onAudioLevel?(0)
         isPlaying = false
         if let player { onPlaybackProgress?(player.currentTime, player.duration, false) }
@@ -232,6 +243,7 @@ final class PlaybackManager {
         sleepTimer = nil
         meterTimer?.invalidate()
         meterTimer = nil
+        lastPlaybackSampleAt = nil
         player?.stop()
         player = nil
         isPlaying = false
