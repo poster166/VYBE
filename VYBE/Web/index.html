@@ -130,5 +130,5 @@ window.VYBE={
  playbackProgress(result){updatePlaybackProgress(result)},trackEnded(){nextTrack()},previousTrack(){previousTrack()}
 
 };
-loadImmersivePrefs();let savedName=localStorage.getItem('vybe.greeting')||'Gautam';document.getElementById('homeGreeting').textContent='Hi '+savedName+',';let savedTheme=localStorage.getItem('vybe.theme');if(savedTheme)document.documentElement.style.setProperty('--violet',savedTheme);render();if(shuffleEnabled)document.getElementById('shuffleButton').style.color='#d4b3ff';if(repeatMode!=='off'){let rb=document.getElementById('repeatButton');rb.style.color='#d4b3ff';rb.textContent=repeatMode==='one'?'↻¹':'↻';rb.setAttribute('aria-label','Repeat '+repeatMode)}syncLibrary();
+loadImmersivePrefs();let savedName=localStorage.getItem('vybe.greeting')||'Gautam';document.getElementById('homeGreeting').textContent='Hi '+savedName+',';let savedTheme=localStorage.getItem('vybe.theme');if(savedTheme)document.documentElement.style.setProperty('--violet',savedTheme);render();if(shuffleEnabled)document.getElementById('shuffleButton').style.color='#d4b3ff';if(repeatMode!=='off'){let rb=document.getElementById('repeatButton');rb.style.color='#d4b3ff';rb.textContent=repeatMode==='one'?'↻¹':'↻';rb.setAttribute('aria-label','Repeat '+repeatMode)}native('webReady');
 </script></body></html>
