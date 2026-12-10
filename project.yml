@@ -20,6 +20,7 @@ targets:
       - VYBE/Models/LibraryModels.swift
       - VYBE/Playback/PlaybackManager.swift
       - VYBE/FileLibraryManager.swift
+      - VYBE/LyricsSyncManager.swift
       - VYBE/Web
     info:
       path: VYBE/Info.plist

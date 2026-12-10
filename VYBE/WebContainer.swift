@@ -4,6 +4,7 @@ import WebKit
 import UniformTypeIdentifiers
 import CryptoKit
 import Darwin
+import Speech
 
 @MainActor
 final class VYBEWebBridge: ObservableObject {
@@ -15,6 +16,7 @@ final class VYBEWebBridge: ObservableObject {
     var seek: ((Double) -> Void)?
     var setSleepTimer: ((Double) -> Void)?
     var editMetadata: (([String: Any]) -> Void)?
+    var syncLyrics: (([String: Any]) -> Void)?
 
     func send(_ function: String, payload: Any) {
         guard JSONSerialization.isValidJSONObject(payload),
@@ -30,7 +32,7 @@ struct VYBEWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let content = WKUserContentController()
-        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "setSleepTimer", "updateMetadata"].forEach {
+        ["syncLibrary", "syncAck", "playTrack", "togglePlayback", "setHapticsEnabled", "seekPlayback", "setSleepTimer", "updateMetadata", "importLyrics", "syncLyrics"].forEach {
             content.add(context.coordinator, name: $0)
         }
         let config = WKWebViewConfiguration()
@@ -50,6 +52,7 @@ struct VYBEWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
         let bridge: VYBEWebBridge
+        var lyricsPicker: LyricsDocumentPicker?
         init(bridge: VYBEWebBridge) { self.bridge = bridge }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             switch message.name {
@@ -78,6 +81,16 @@ struct VYBEWebView: UIViewRepresentable {
                 bridge.play?(url, title, body["artist"] as? String ?? "Unknown Artist", body["artwork"] as? String ?? "", body["crossfade"] as? Double ?? 0)
             case "updateMetadata":
                 if let body = message.body as? [String: Any] { bridge.editMetadata?(body) }
+            case "importLyrics":
+                guard let body = message.body as? [String: Any], let id = body["id"] as? String,
+                      let webView = bridge.webView else { return }
+                let picker = LyricsDocumentPicker { [weak bridge] text in
+                    bridge?.send("lyricsFileImported", payload: ["id": id, "text": text])
+                }
+                lyricsPicker = picker
+                picker.present(from: webView)
+            case "syncLyrics":
+                if let body = message.body as? [String: Any] { bridge.syncLyrics?(body) }
             default: break
             }
         }
@@ -115,6 +128,14 @@ struct VYBEWebRoot: View {
                 bridge.editMetadata = { body in
                     library.updateMetadata(body, bridge: bridge)
                 }
+                bridge.syncLyrics = { body in
+                    guard let id = body["id"] as? String,
+                          let path = body["url"] as? String,
+                          let lyrics = body["lyrics"] as? String else { return }
+                    LyricsSyncManager.shared.synchronize(trackID: id, audioURL: URL(fileURLWithPath: path), lyrics: lyrics) { result in
+                        bridge.send("lyricsSyncResult", payload: result)
+                    }
+                }
                 library.startWatching { [weak bridge] in
                     guard let bridge else { return }
                     library.scanAndDeliver(to: bridge)
@@ -124,3 +145,19 @@ struct VYBEWebRoot: View {
     }
 }
 
+
+
+final class LyricsDocumentPicker: NSObject, UIDocumentPickerDelegate {
+    private let completion: (String) -> Void
+    init(completion: @escaping (String) -> Void) { self.completion = completion }
+    func present(from webView: WKWebView) {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.plainText, .text], asCopy: true)
+        picker.delegate = self
+        webView.window?.rootViewController?.present(picker, animated: true)
+    }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first, let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else { return }
+        completion(text)
+    }
+}
