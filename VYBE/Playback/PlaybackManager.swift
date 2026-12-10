@@ -33,12 +33,10 @@ final class PlaybackManager {
     private func configureRemoteCommands() {
         guard !remoteCommandsConfigured else { return }
         remoteCommandsConfigured = true
-
         let commands = MPRemoteCommandCenter.shared()
         commands.playCommand.isEnabled = true
         commands.pauseCommand.isEnabled = true
         commands.togglePlayPauseCommand.isEnabled = true
-
         commands.playCommand.addTarget { [weak self] _ in
             Task { @MainActor in self?.resume() }
             return .success
@@ -70,11 +68,13 @@ final class PlaybackManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
-    func play(url: URL, title: String, artist: String) {
+    func play(url: URL, title: String, artist: String, headers: [String: String] = [:]) {
         configureAudioSession()
         currentTitle = title
         currentArtist = artist
-        player = AVPlayer(url: url)
+        let options: [String: Any]? = headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
+        let asset = AVURLAsset(url: url, options: options)
+        player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         player?.play()
         isPlaying = true
         updateNowPlayingInfo()
