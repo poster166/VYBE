@@ -19,7 +19,13 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: VYBE
+      - VYBE/ContentView.swift
+      - VYBE/VYBEApp.swift
+      - VYBE/WebContainer.swift
+      - VYBE/Models/LibraryModels.swift
+      - VYBE/Playback/PlaybackManager.swift
+    resources:
+      - VYBE/Web/index.html
     info:
       properties:
         UIBackgroundModes:
