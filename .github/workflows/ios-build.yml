@@ -48,6 +48,10 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
           test -d build/Build/Products/Release-iphoneos/VYBE.app
+          APP="build/Build/Products/Release-iphoneos/VYBE.app"
+          test -f "$APP/index.html"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$APP/Info.plist" | grep -q audio
+          echo "Verified bundled web UI and background audio mode."
 
       - name: Package unsigned IPA
         run: |
