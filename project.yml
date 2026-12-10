@@ -22,6 +22,10 @@ targets:
       - path: VYBE
     resources:
       - path: VYBE/Web/index.html
+    info:
+      properties:
+        UIBackgroundModes:
+          - audio
     settings:
       base:
         PRODUCT_NAME: VYBE
