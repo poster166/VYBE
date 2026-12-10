@@ -11,6 +11,7 @@ final class VYBEWebBridge: ObservableObject {
     var sync: (() -> Void)?
     var play: ((String, String, String, String) -> Void)?
     var toggle: (() -> Void)?
+    var setHaptics: ((Bool) -> Void)?
     var editMetadata: (([String: Any]) -> Void)?
 
     func send(_ function: String, payload: Any) {
@@ -56,6 +57,10 @@ struct VYBEWebView: UIViewRepresentable {
                     FileLibraryManager.shared.acknowledge(ids: body["ids"] as? [String] ?? [])
                 }
             case "togglePlayback": bridge.toggle?()
+            case "setHapticsEnabled":
+                if let body = message.body as? [String: Any] {
+                    bridge.setHaptics?(body["enabled"] as? Bool ?? false)
+                }
             case "playTrack":
                 guard let body = message.body as? [String: Any],
                       let url = body["url"] as? String,
@@ -80,6 +85,10 @@ struct VYBEWebRoot: View {
                 let library = FileLibraryManager.shared
                 bridge.sync = { library.scanAndDeliver(to: bridge) }
                 bridge.toggle = { PlaybackManager.shared.togglePlayback() }
+                bridge.setHaptics = { PlaybackManager.shared.setHapticsEnabled($0) }
+                PlaybackManager.shared.onAudioLevel = { [weak bridge] level in
+                    bridge?.send("audioLevel", payload: ["level": level])
+                }
                 bridge.play = { path, title, artist, artwork in
                     PlaybackManager.shared.play(url: URL(fileURLWithPath: path), title: title, artist: artist, artworkBase64: artwork.isEmpty ? nil : artwork)
                 }
