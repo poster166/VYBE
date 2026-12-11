@@ -59,6 +59,10 @@ struct VYBEWebView: UIViewRepresentable {
         view.isOpaque = false
         view.backgroundColor = UIColor(red: 8/255, green: 7/255, blue: 13/255, alpha: 1)
         view.scrollView.backgroundColor = view.backgroundColor
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.scrollView.contentInset = .zero
+        view.scrollView.scrollIndicatorInsets = .zero
+        view.scrollView.automaticallyAdjustsScrollIndicatorInsets = false
         bridge.webView = view
         if let file = Bundle.main.url(forResource: "index", withExtension: "html") {
             view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
@@ -129,13 +133,10 @@ struct VYBEWebRoot: View {
     @StateObject private var bridge = VYBEWebBridge()
 
     var body: some View {
-        GeometryReader { geometry in
-            VYBEWebView(bridge: bridge)
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .background(Color.black)
-        }
-            .ignoresSafeArea()
-            .background(Color.black)
+        VYBEWebView(bridge: bridge)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(.container, edges: .all)
+            .background(Color(red: 8/255, green: 7/255, blue: 13/255))
             .onAppear {
                 let library = FileLibraryManager.shared
                 bridge.sync = { library.scanAndDeliver(to: bridge) }
