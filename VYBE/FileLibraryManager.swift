@@ -53,7 +53,19 @@ final class FileLibraryManager {
     }
 
     func scanAndDeliver(to bridge: VYBEWebBridge) {
-        let current = scanTracks()
+        bridge.send("scanStarted", payload: ["folder": "On My iPhone/VYBE/VYBE Music"])
+        let folder = musicFolder
+        let allowedExtensions = audioExtensions
+        Task { [weak self, weak bridge] in
+            let current = await Task.detached(priority: .utility) {
+                Self.scanTracks(in: folder, allowedExtensions: allowedExtensions)
+            }.value
+            guard let self, let bridge else { return }
+            self.deliver(current, to: bridge)
+        }
+    }
+
+    private func deliver(_ current: [[String: String]], to bridge: VYBEWebBridge) {
         let old = defaults.dictionary(forKey: snapshotKey) as? [String: String] ?? [:]
         let currentIDs = Set(current.compactMap { $0["id"] })
         let deleted = old.keys.filter { !currentIDs.contains($0) }
@@ -64,8 +76,6 @@ final class FileLibraryManager {
             next[id] = "\((attrs?[.size] as? NSNumber)?.stringValue ?? "0")-\((attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
         }
         defaults.set(next, forKey: snapshotKey)
-        // Always send the complete current library. A delta-only scan can lose newly added
-        // tracks if the WebView is still loading when the first native scan finishes.
         bridge.send("applyFileChanges", payload: [
             "upserts": current,
             "deleted": deleted,
@@ -112,13 +122,13 @@ final class FileLibraryManager {
         defaults.set(pending, forKey: pendingKey)
     }
 
-    private func scanTracks() -> [[String: String]] {
+    nonisolated private static func scanTracks(in folder: URL, allowedExtensions: Set<String>) -> [[String: String]] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
-        guard let enumerator = FileManager.default.enumerator(at: musicFolder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
+        guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
         var tracks: [[String: String]] = []
         for case let url as URL in enumerator {
-            guard audioExtensions.contains(url.pathExtension.lowercased()) else { continue }
-            let relative = String(url.path.dropFirst(musicFolder.path.count + 1))
+            guard allowedExtensions.contains(url.pathExtension.lowercased()) else { continue }
+            let relative = String(url.path.dropFirst(folder.path.count + 1))
             let id = SHA256.hash(data: Data(relative.utf8)).map { String(format: "%02x", $0) }.joined()
             var title = url.deletingPathExtension().lastPathComponent
             var artist = "Unknown Artist"
