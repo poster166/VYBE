@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    CURRENT_PROJECT_VERSION: "54"
+    CURRENT_PROJECT_VERSION: "55"
     MARKETING_VERSION: "1.0"
     TARGETED_DEVICE_FAMILY: "1"
     PRODUCT_BUNDLE_IDENTIFIER: com.poster166.vybe
@@ -27,7 +27,7 @@ targets:
     info:
       path: VYBE/Info.plist
       properties:
-        CFBundleVersion: "54"
+        CFBundleVersion: "55"
         UIBackgroundModes:
           - audio
         UIFileSharingEnabled: true
